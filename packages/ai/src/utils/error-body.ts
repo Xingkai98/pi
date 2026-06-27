@@ -26,6 +26,11 @@ export interface NormalizedProviderError {
 	messageCarriesBody: boolean;
 }
 
+export interface ProviderErrorBodyCapture {
+	fetch: typeof fetch;
+	attach: (error: unknown) => unknown;
+}
+
 type SdkErrorShape = Error & {
 	statusCode?: unknown;
 	status?: unknown;
@@ -34,6 +39,31 @@ type SdkErrorShape = Error & {
 	$metadata?: { httpStatusCode?: unknown };
 	$response?: { statusCode?: unknown; body?: unknown };
 };
+
+export function createProviderErrorBodyCapture(baseFetch: typeof fetch = fetch): ProviderErrorBodyCapture {
+	let captured: { status: number; body: string } | undefined;
+
+	return {
+		fetch: async (input, init) => {
+			const response = await baseFetch(input, init);
+			if (!response.ok) {
+				const body = await response
+					.clone()
+					.text()
+					.catch(() => "");
+				captured = { status: response.status, body };
+			}
+			return response;
+		},
+		attach: (error) => {
+			if (!captured || !(error instanceof Error)) return error;
+			const sdkError = error as SdkErrorShape;
+			if (extractStatus(sdkError) !== captured.status || sdkError.body !== undefined) return error;
+			sdkError.body = captured.body;
+			return error;
+		},
+	};
+}
 
 export function normalizeProviderError(error: unknown): NormalizedProviderError {
 	if (!(error instanceof Error)) {

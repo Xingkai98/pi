@@ -5,8 +5,14 @@
 // Bedrock ServiceException), plus the non-Error fallback, truncation, the empty
 // parsed-body edge case, and the formatProviderError compose helper.
 
+import { APIError } from "openai";
 import { describe, expect, it } from "vitest";
-import { formatProviderError, MAX_PROVIDER_ERROR_BODY_CHARS, normalizeProviderError } from "../src/utils/error-body.ts";
+import {
+	createProviderErrorBodyCapture,
+	formatProviderError,
+	MAX_PROVIDER_ERROR_BODY_CHARS,
+	normalizeProviderError,
+} from "../src/utils/error-body.ts";
 
 describe("normalizeProviderError", () => {
 	it("extracts status and body from a Mistral-shaped error", () => {
@@ -107,6 +113,20 @@ describe("normalizeProviderError", () => {
 		const norm = normalizeProviderError(error);
 
 		expect(norm.messageCarriesBody).toBe(true);
+	});
+
+	it("attaches raw bodies captured before OpenAI SDK error parsing", async () => {
+		const capture = createProviderErrorBodyCapture(async () => {
+			return new Response('{"message":"blocked by gateway WAF"}', { status: 403 });
+		});
+		await capture.fetch("https://example.test/v1/responses");
+
+		const error = APIError.generate(403, { message: "blocked by gateway WAF" }, undefined, new Headers());
+		const norm = normalizeProviderError(capture.attach(error));
+
+		expect(norm.status).toBe(403);
+		expect(norm.body).toBe('{"message":"blocked by gateway WAF"}');
+		expect(norm.messageCarriesBody).toBe(false);
 	});
 });
 

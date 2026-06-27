@@ -10,7 +10,7 @@ import type {
 	StreamFunction,
 	StreamOptions,
 } from "../types.ts";
-import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
+import { createProviderErrorBodyCapture, formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
@@ -70,6 +70,7 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 
 	// Start async processing
 	(async () => {
+		const errorBodyCapture = createProviderErrorBodyCapture();
 		const deploymentName = resolveDeploymentName(model, options);
 
 		const output: AssistantMessage = {
@@ -96,7 +97,7 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 			if (!apiKey) {
 				throw new Error(`No API key for provider: ${model.provider}`);
 			}
-			const client = createClient(model, apiKey, options);
+			const client = createClient(model, apiKey, options, errorBodyCapture.fetch);
 			let params = buildParams(model, context, options, deploymentName);
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
@@ -130,7 +131,7 @@ export const stream: StreamFunction<"azure-openai-responses", AzureOpenAIRespons
 				delete (block as { partialJson?: string }).partialJson;
 			}
 			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
-			output.errorMessage = formatAzureOpenAIError(error);
+			output.errorMessage = formatAzureOpenAIError(errorBodyCapture.attach(error));
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();
 		}
@@ -229,7 +230,12 @@ function resolveAzureConfig(
 	};
 }
 
-function createClient(model: Model<"azure-openai-responses">, apiKey: string, options?: AzureOpenAIResponsesOptions) {
+function createClient(
+	model: Model<"azure-openai-responses">,
+	apiKey: string,
+	options?: AzureOpenAIResponsesOptions,
+	customFetch?: typeof fetch,
+) {
 	const headers = { ...model.headers };
 
 	if (options?.headers) {
@@ -244,6 +250,7 @@ function createClient(model: Model<"azure-openai-responses">, apiKey: string, op
 		dangerouslyAllowBrowser: true,
 		defaultHeaders: headers,
 		baseURL: baseUrl,
+		fetch: customFetch,
 	});
 }
 
