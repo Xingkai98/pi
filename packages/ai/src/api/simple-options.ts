@@ -14,7 +14,12 @@ const MIN_MAX_TOKENS = 1;
 
 export function clampMaxTokensToContext(model: Model<Api>, context: Context, maxTokens: number): number {
 	if (model.contextWindow <= 0) return Math.max(MIN_MAX_TOKENS, maxTokens);
-	const available = model.contextWindow - estimateContextTokens(context).tokens - CONTEXT_SAFETY_TOKENS;
+	const estimatedContext = estimateContextTokens(context).tokens;
+	// Use model.maxTokens as a floor so that plugins that artificially reduce
+	// contextWindow (e.g. for UI auto-compact feedback) do not also
+	// inadvertently clamp maxTokens below what the model natively supports.
+	const effectiveWindow = Math.max(model.contextWindow, model.maxTokens + estimatedContext + CONTEXT_SAFETY_TOKENS);
+	const available = effectiveWindow - estimatedContext - CONTEXT_SAFETY_TOKENS;
 	return Math.min(maxTokens, Math.max(MIN_MAX_TOKENS, available));
 }
 
