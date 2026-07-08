@@ -138,10 +138,38 @@ interface ExtensionCacheToken {
 	generation: number;
 }
 
+/** Persistent jiti instance so dependency modules are cached across /reload. */
+let _jiti: ReturnType<typeof createJiti> | null = null;
+
+function getJiti(): ReturnType<typeof createJiti> {
+	if (!_jiti) {
+		_jiti = createJiti(import.meta.url, {
+			...(isBunBinary ? { virtualModules: VIRTUAL_MODULES, tryNative: false } : { alias: getAliases() }),
+		});
+	}
+	return _jiti;
+}
+
+/** Extension entry-point paths that were loaded through the persistent jiti instance. */
+const _loadedJitiPaths = new Set<string>();
+
 export function clearExtensionCache(): void {
 	extensionCache.clear();
 	extensionCacheCwd = undefined;
 	extensionCacheGeneration++;
+	// Clear only extension entry-point paths from the persistent jiti cache
+	// so they are re-evaluated on reload. Dependency modules from node_modules
+	// remain cached and do not repeat side effects (e.g. theme registration).
+	if (_jiti) {
+		for (const extPath of _loadedJitiPaths) {
+			// jiti cache keys are resolved file paths; also try the exact path
+			const key = _jiti.cache[extPath]
+				? extPath
+				: Object.keys(_jiti.cache).find((k) => k === extPath || k.startsWith(extPath));
+			if (key) delete _jiti.cache[key];
+		}
+		_loadedJitiPaths.clear();
+	}
 }
 
 function useExtensionCacheCwd(cwd: string): ExtensionCacheToken {
@@ -386,13 +414,7 @@ async function loadExtensionModule(extensionPath: string, cacheToken?: Extension
 		}
 	}
 
-	const jiti = createJiti(import.meta.url, {
-		moduleCache: false,
-		// In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
-		// Also disable tryNative so jiti handles ALL imports (not just the entry point)
-		// In Node.js/dev: use aliases to resolve to node_modules paths
-		...(isBunBinary ? { virtualModules: VIRTUAL_MODULES, tryNative: false } : { alias: getAliases() }),
-	});
+	const jiti = getJiti();
 
 	const module = await jiti.import(extensionPath, { default: true });
 	const factory = module as ExtensionFactory;
@@ -401,6 +423,14 @@ async function loadExtensionModule(extensionPath: string, cacheToken?: Extension
 	}
 	if (isCurrentCacheToken(cacheToken)) {
 		extensionCache.set(extensionPath, factory);
+		// Track extension entry-point paths so clearExtensionCache() can
+		// selectively invalidate them on reload without busting dependency modules.
+		_loadedJitiPaths.add(extensionPath);
+		// Also track the resolved cache key if jiti stored one.
+		const resolvedKey = Object.keys(jiti.cache).find(
+			(k) => k.endsWith(extensionPath) || k.includes(path.basename(extensionPath)),
+		);
+		if (resolvedKey) _loadedJitiPaths.add(resolvedKey);
 	}
 	return factory;
 }
