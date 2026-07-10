@@ -2598,10 +2598,12 @@ export class AgentSession {
 			return false;
 		}
 
-		const delayMs = Math.min(
-			settings.baseDelayMs * 2 ** (this._retryAttempt - 1),
-			settings.maxDelayMs,
-		);
+		const computedDelayMs =
+			settings.baseDelayMs * 2 ** (this._retryAttempt - 1);
+		const delayMs =
+			settings.maxDelayMs > 0
+				? Math.min(computedDelayMs, settings.maxDelayMs)
+				: computedDelayMs;
 
 		this._emit({
 			type: "auto_retry_start",
