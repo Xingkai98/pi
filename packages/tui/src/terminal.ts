@@ -41,6 +41,12 @@ export function isAppleTerminalSession(): boolean {
 	return process.platform === "darwin" && process.env.TERM_PROGRAM === "Apple_Terminal";
 }
 
+/** Windows Terminal has a bug where ESC[3J (clear scrollback) causes the
+ *  terminal to scroll to the top on every TUI redraw. Skip that sequence. */
+export function isWindowsTerminal(): boolean {
+	return process.platform === "win32" && !!process.env.WT_SESSION;
+}
+
 export function normalizeAppleTerminalInput(data: string, isAppleTerminal: boolean, isShiftPressed: boolean): string {
 	if (isAppleTerminal && data === "\r" && isShiftPressed) return APPLE_TERMINAL_SHIFT_ENTER_SEQUENCE;
 	return data;
