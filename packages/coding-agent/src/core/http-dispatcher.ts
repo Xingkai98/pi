@@ -91,6 +91,12 @@ export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TI
 		}),
 	);
 	undici.setGlobalDispatcher(dispatcher);
+
+	// Bun has its own built-in 5-minute HTTP idle timeout, independent of undici.
+	// Set BUN_CONFIG_HTTP_IDLE_TIMEOUT so the Bun native HTTP client respects the
+	// user-configured timeout. Bun 1.3.14+ reads this env var; 0 disables the timeout.
+	// This is critical for self-hosted/slow models that take >5 minutes to respond.
+	process.env.BUN_CONFIG_HTTP_IDLE_TIMEOUT = String(normalizedTimeoutMs);
 	// Keep fetch and the dispatcher on the same undici implementation. Node 26.0's
 	// bundled fetch can otherwise consume compressed responses through npm undici's
 	// dispatcher without decompressing them, causing response.json() failures.
