@@ -107,6 +107,15 @@ export function transformMessages<TApi extends Api>(
 					// Skip empty thinking blocks, convert others to plain text
 					if (!block.thinking || block.thinking.trim() === "") return [];
 					if (isSameModel) return block;
+					// When the target model requires reasoning_content on assistant messages,
+					// preserve the thinking block so the provider layer can place it in
+					// reasoning_content instead of inlining it as plain text.
+					// Inlining creates provider-specific artifacts and interacts poorly with
+					// compat flags that distinguish reasoning_content from message content.
+					const compat = (model as Record<string, unknown>).compat as
+						| { requiresReasoningContentOnAssistantMessages?: boolean }
+						| undefined;
+					if (compat?.requiresReasoningContentOnAssistantMessages) return block;
 					return {
 						type: "text" as const,
 						text: block.thinking,
