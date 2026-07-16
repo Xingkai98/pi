@@ -291,6 +291,21 @@ export async function resolveModelScopeWithDiagnostics(
 				}
 			}
 
+			// `[` is ambiguous: it can be a glob character class or part of a
+			// model ID (e.g. `claude-opus-4-8[1m]` for context-window annotation).
+			// Try an exact model-reference match first for patterns that contain
+			// `[` but no other glob characters; only fall through to glob matching
+			// if no exact match exists.
+			if (!pattern.includes("*") && !pattern.includes("?")) {
+				const exactMatch = findExactModelReferenceMatch(globPattern, availableModels);
+				if (exactMatch) {
+					if (!scopedModels.find((sm) => modelsAreEqual(sm.model, exactMatch))) {
+						scopedModels.push({ model: exactMatch, thinkingLevel });
+					}
+					continue;
+				}
+			}
+
 			// Match against "provider/modelId" format OR just model ID
 			// This allows "*sonnet*" to match without requiring "anthropic/*sonnet*"
 			const matchingModels = availableModels.filter((m) => {
