@@ -625,10 +625,18 @@ export class DefaultResourceLoader implements ResourceLoader {
 			});
 		}
 		const resolvedSkills = this.skillsOverride ? this.skillsOverride(skillsResult) : skillsResult;
+		// Preserve sourceInfo from previously loaded skills — when skills are re-loaded
+		// (e.g. after an extension's resource_discover handler extends paths), the fresh
+		// loadSkills result assigns source: "local" to package-installed skills because it
+		// cannot distinguish npm/git/local-package sources from the path alone.
+		// Without this, every extension that extends skill paths silently collapses all
+		// package source tags to [t].
+		const existingSkillSourceInfo = new Map(this.skills.map((s) => [resolve(s.filePath), s.sourceInfo] as const));
 		this.skills = resolvedSkills.skills.map((skill) => ({
 			...skill,
 			sourceInfo:
 				this.findSourceInfoForPath(skill.filePath, this.extensionSkillSourceInfos, metadataByPath) ??
+				existingSkillSourceInfo.get(resolve(skill.filePath)) ??
 				skill.sourceInfo ??
 				this.getDefaultSourceInfoForPath(skill.filePath),
 		}));
@@ -649,10 +657,13 @@ export class DefaultResourceLoader implements ResourceLoader {
 			promptsResult = this.dedupePrompts(allPrompts);
 		}
 		const resolvedPrompts = this.promptsOverride ? this.promptsOverride(promptsResult) : promptsResult;
+		// Preserve sourceInfo from previously loaded prompts (same issue as skills — see above).
+		const existingPromptSourceInfo = new Map(this.prompts.map((p) => [resolve(p.filePath), p.sourceInfo] as const));
 		this.prompts = resolvedPrompts.prompts.map((prompt) => ({
 			...prompt,
 			sourceInfo:
 				this.findSourceInfoForPath(prompt.filePath, this.extensionPromptSourceInfos, metadataByPath) ??
+				existingPromptSourceInfo.get(resolve(prompt.filePath)) ??
 				prompt.sourceInfo ??
 				this.getDefaultSourceInfoForPath(prompt.filePath),
 		}));
@@ -669,10 +680,15 @@ export class DefaultResourceLoader implements ResourceLoader {
 			themesResult = { themes: deduped.themes, diagnostics: [...loaded.diagnostics, ...deduped.diagnostics] };
 		}
 		const resolvedThemes = this.themesOverride ? this.themesOverride(themesResult) : themesResult;
+		// Preserve sourceInfo from previously loaded themes (same issue as skills — see above).
+		const existingThemeSourceInfo = new Map(
+			this.themes.map((t) => [t.sourcePath ? resolve(t.sourcePath) : "", t.sourceInfo] as const),
+		);
 		this.themes = resolvedThemes.themes.map((theme) => {
 			const sourcePath = theme.sourcePath;
 			theme.sourceInfo = sourcePath
 				? (this.findSourceInfoForPath(sourcePath, this.extensionThemeSourceInfos, metadataByPath) ??
+					existingThemeSourceInfo.get(resolve(sourcePath)) ??
 					theme.sourceInfo ??
 					this.getDefaultSourceInfoForPath(sourcePath))
 				: theme.sourceInfo;
