@@ -69,6 +69,8 @@ function resolveThoughtSignature(isSameProviderAndModel: boolean, signature: str
  * Models via Google APIs that require explicit tool call IDs in function calls/responses.
  */
 export function requiresToolCallId(modelId: string): boolean {
+	const geminiVersion = getGeminiMajorVersion(modelId);
+	if (geminiVersion !== undefined && geminiVersion >= 3) return true;
 	return modelId.startsWith("claude-") || modelId.startsWith("gpt-oss-");
 }
 
