@@ -1,5 +1,5 @@
 import { getKeybindings } from "../keybindings.ts";
-import { decodeKittyPrintable } from "../keys.ts";
+import { decodeKittyPrintable, isKeyRelease } from "../keys.ts";
 import { KillRing } from "../kill-ring.ts";
 import { type Component, CURSOR_MARKER, type Focusable } from "../tui.ts";
 import { UndoStack } from "../undo-stack.ts";
@@ -82,6 +82,11 @@ export class Input implements Component, Focusable {
 			}
 			return;
 		}
+
+			// Defense-in-depth: key release events are already filtered at the TUI
+		// dispatch level when wantsKeyRelease is not set, but this guard
+		// protects against direct handleInput calls or future contract changes.
+		if (isKeyRelease(data)) return;
 
 		const kb = getKeybindings();
 

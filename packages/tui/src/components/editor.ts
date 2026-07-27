@@ -1,6 +1,6 @@
 import type { AutocompleteProvider, AutocompleteSuggestions } from "../autocomplete.ts";
 import { getKeybindings } from "../keybindings.ts";
-import { decodePrintableKey, matchesKey } from "../keys.ts";
+import { decodePrintableKey, isKeyRelease, matchesKey } from "../keys.ts";
 import { KillRing } from "../kill-ring.ts";
 import { type Component, CURSOR_MARKER, type Focusable, type TUI } from "../tui.ts";
 import { UndoStack } from "../undo-stack.ts";
@@ -649,6 +649,11 @@ export class Editor implements Component, Focusable {
 			}
 			return;
 		}
+
+			// Defense-in-depth: key release events are already filtered at the TUI
+		// dispatch level when wantsKeyRelease is not set, but this guard
+		// protects against direct handleInput calls or future contract changes.
+		if (isKeyRelease(data)) return;
 
 		// Ctrl+C - let parent handle (exit/clear)
 		if (kb.matches(data, "tui.input.copy")) {
