@@ -536,8 +536,22 @@ function collectAutoThemeEntries(dir: string): string[] {
 function readPiManifestFile(packageJsonPath: string): PiManifest | null {
 	try {
 		const content = readFileSync(packageJsonPath, "utf-8");
-		const pkg = JSON.parse(content) as { pi?: PiManifest };
-		return pkg.pi ?? null;
+		const pkg = JSON.parse(content) as Record<string, unknown>;
+		const pi = pkg.pi;
+		if (!pi || typeof pi !== "object" || Array.isArray(pi)) {
+			return null;
+		}
+
+		const manifest: PiManifest = {};
+		const piObj = pi as Record<string, unknown>;
+		for (const field of RESOURCE_TYPES) {
+			const value = piObj[field];
+			if (Array.isArray(value) && value.every((v): v is string => typeof v === "string")) {
+				(manifest as Record<string, string[]>)[field] = value;
+			}
+		}
+
+		return Object.keys(manifest).length > 0 ? manifest : null;
 	} catch {
 		return null;
 	}
@@ -2239,8 +2253,22 @@ export class DefaultPackageManager implements PackageManager {
 
 		try {
 			const content = readFileSync(packageJsonPath, "utf-8");
-			const pkg = JSON.parse(content) as { pi?: PiManifest };
-			return pkg.pi ?? null;
+			const pkg = JSON.parse(content) as Record<string, unknown>;
+			const pi = pkg.pi;
+			if (!pi || typeof pi !== "object" || Array.isArray(pi)) {
+				return null;
+			}
+
+			const manifest: PiManifest = {};
+			const piObj = pi as Record<string, unknown>;
+			for (const field of RESOURCE_TYPES) {
+				const value = piObj[field];
+				if (Array.isArray(value) && value.every((v): v is string => typeof v === "string")) {
+					(manifest as Record<string, string[]>)[field] = value;
+				}
+			}
+
+			return Object.keys(manifest).length > 0 ? manifest : null;
 		} catch {
 			return null;
 		}
