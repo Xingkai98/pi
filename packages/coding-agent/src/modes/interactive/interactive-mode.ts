@@ -6028,6 +6028,10 @@ export class InteractiveMode {
 	}
 
 	private async handleCompactCommand(customInstructions?: string): Promise<void> {
+		if (this.session.isCompacting) {
+			this.showWarning("Compaction already in progress. Wait for it to finish.");
+			return;
+		}
 		this.clearStatusIndicator();
 
 		try {

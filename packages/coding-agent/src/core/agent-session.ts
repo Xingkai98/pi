@@ -1781,6 +1781,9 @@ export class AgentSession {
 	 * @param customInstructions Optional instructions for the compaction summary
 	 */
 	async compact(customInstructions?: string): Promise<CompactionResult> {
+		if (this.isCompacting) {
+			throw new Error("Already compacting");
+		}
 		this._disconnectFromAgent();
 		await this.abort();
 		this._compactionAbortController = new AbortController();
@@ -2045,6 +2048,11 @@ export class AgentSession {
 	 * Internal: Run auto-compaction with events.
 	 */
 	private async _runAutoCompaction(reason: "overflow" | "threshold", willRetry: boolean): Promise<boolean> {
+		// Skip if a manual compaction is already in progress (e.g. /compact command
+		// was issued while auto-compaction was about to fire).
+		if (this.isCompacting) {
+			return false;
+		}
 		const settings = this.settingsManager.getCompactionSettings();
 		let started = false;
 
