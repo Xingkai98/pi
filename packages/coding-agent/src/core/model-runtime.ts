@@ -113,6 +113,7 @@ export class ModelRuntime implements Models {
 	};
 	private availabilityRefresh: Promise<void> | undefined;
 	private availabilityError: string | undefined;
+	private _availabilityGeneration = 0;
 
 	private constructor(
 		credentials: RuntimeCredentials,
@@ -270,8 +271,15 @@ export class ModelRuntime implements Models {
 	}
 
 	private queueAvailabilityRefresh(after: Promise<void> | undefined): Promise<void> {
-		const refresh = (after ?? Promise.resolve()).catch(() => {}).then(() => this.runAvailabilityRefresh());
+		const gen = ++this._availabilityGeneration;
+		const refresh = (after ?? Promise.resolve())
+			.catch(() => {})
+			.then(() => {
+				if (gen !== this._availabilityGeneration) return;
+				return this.runAvailabilityRefresh();
+			});
 		const recorded = refresh.catch((error) => {
+			if (gen !== this._availabilityGeneration) return;
 			this.availabilityError = error instanceof Error ? error.message : String(error);
 			throw error;
 		});
@@ -287,9 +295,9 @@ export class ModelRuntime implements Models {
 		return this.availabilityRefresh ?? this.queueAvailabilityRefresh(undefined);
 	}
 
-	/** Mutations must not observe an in-flight refresh started before them. */
+	/** Always start a new refresh so a stalled prior refresh cannot block recovery. */
 	private forceRefreshAvailability(): Promise<void> {
-		return this.queueAvailabilityRefresh(this.availabilityRefresh);
+		return this.queueAvailabilityRefresh(undefined);
 	}
 
 	getProviders(): readonly Provider[] {
