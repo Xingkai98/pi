@@ -172,6 +172,17 @@ function applySchemaArrayCoercion(value: unknown[], schema: JsonSchemaObject): v
 }
 
 function coerceWithUnionSchema(value: unknown, schemas: JsonSchemaObject[]): unknown {
+	// Before coercing, check whether the original value already validates against
+	// any union member. This preserves valid primitive values such as `null` inside
+	// a nullable union (e.g. `Type.Union([Type.Number(), Type.Null()])`) instead of
+	// coercing them into a different arm (e.g. `null` → `0` via the `number` path).
+	for (const schema of schemas) {
+		const validator = getSubSchemaValidator(schema);
+		if (validator?.Check(value)) {
+			return value;
+		}
+	}
+
 	for (const schema of schemas) {
 		const candidate = structuredClone(value);
 		const coerced = coerceWithJsonSchema(candidate, schema);
