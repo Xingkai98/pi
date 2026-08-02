@@ -445,11 +445,19 @@ export function resolveCliModel(options: {
 	// This handles models whose IDs naturally contain slashes (e.g. OpenRouter-style IDs).
 	if (!provider) {
 		const lower = cliModel.toLowerCase();
-		const exact = availableModels.find(
+		const exactMatches = availableModels.filter(
 			(m) => m.id.toLowerCase() === lower || `${m.provider}/${m.id}`.toLowerCase() === lower,
 		);
-		if (exact) {
-			return { model: exact, warning: undefined, thinkingLevel: undefined, error: undefined };
+		if (exactMatches.length > 0) {
+			// Prefer an authenticated provider when the first match is unauthenticated.
+			const first = exactMatches[0];
+			if (!modelRuntime.hasConfiguredAuth(first.provider)) {
+				const authenticated = exactMatches.filter((m) => modelRuntime.hasConfiguredAuth(m.provider));
+				if (authenticated.length === 1) {
+					return { model: authenticated[0], warning: undefined, thinkingLevel: undefined, error: undefined };
+				}
+			}
+			return { model: first, warning: undefined, thinkingLevel: undefined, error: undefined };
 		}
 	}
 
@@ -497,11 +505,19 @@ export function resolveCliModel(options: {
 	// looks like a provider but the full string is actually a model id on openrouter.
 	if (inferredProvider) {
 		const lower = cliModel.toLowerCase();
-		const exact = availableModels.find(
+		const exactMatches = availableModels.filter(
 			(m) => m.id.toLowerCase() === lower || `${m.provider}/${m.id}`.toLowerCase() === lower,
 		);
-		if (exact) {
-			return { model: exact, warning: undefined, thinkingLevel: undefined, error: undefined };
+		if (exactMatches.length > 0) {
+			// Prefer an authenticated provider when the first match is unauthenticated.
+			const first = exactMatches[0];
+			if (!modelRuntime.hasConfiguredAuth(first.provider)) {
+				const authenticated = exactMatches.filter((m) => modelRuntime.hasConfiguredAuth(m.provider));
+				if (authenticated.length === 1) {
+					return { model: authenticated[0], warning: undefined, thinkingLevel: undefined, error: undefined };
+				}
+			}
+			return { model: first, warning: undefined, thinkingLevel: undefined, error: undefined };
 		}
 		// Also try parseModelPattern on the full input against all models
 		const fallback = parseModelPattern(cliModel, availableModels, {
