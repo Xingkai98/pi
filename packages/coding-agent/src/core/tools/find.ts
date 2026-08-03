@@ -181,8 +181,10 @@ export function createFindToolDefinition(
 
 							// Relativize paths against the search root for stable output.
 							const relativized = results.map((p) => {
-								if (p.startsWith(searchPath)) return toPosixPath(p.slice(searchPath.length + 1));
-								return toPosixPath(path.relative(searchPath, p));
+								const hadTrailingSlash = p.endsWith("/") || p.endsWith("\\");
+								let rel = path.relative(searchPath, p);
+								if (hadTrailingSlash && !rel.endsWith("/")) rel += "/";
+								return toPosixPath(rel);
 							});
 							const resultLimitReached = relativized.length >= effectiveLimit;
 							const rawOutput = relativized.join("\n");
@@ -309,12 +311,7 @@ export function createFindToolDefinition(
 								const line = rawLine.replace(/\r$/, "").trim();
 								if (!line) continue;
 								const hadTrailingSlash = line.endsWith("/") || line.endsWith("\\");
-								let relativePath = line;
-								if (line.startsWith(searchPath)) {
-									relativePath = line.slice(searchPath.length + 1);
-								} else {
-									relativePath = path.relative(searchPath, line);
-								}
+								let relativePath = path.relative(searchPath, line);
 								if (hadTrailingSlash && !relativePath.endsWith("/")) relativePath += "/";
 								relativized.push(toPosixPath(relativePath));
 							}
