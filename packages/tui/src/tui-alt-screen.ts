@@ -383,6 +383,14 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	}
 
 	private handleViewportInput(data: string): { consume?: boolean } | undefined {
+		// When an overlay is focused, wheel events and page-scroll keys
+		// must reach the overlay's handleInput instead of scrolling the
+		// viewport behind it.
+		if (this.hasOverlay()) {
+			const focusedOverlay = this.overlayStack.some((o) => o.component === this.focusedComponent);
+			if (focusedOverlay) return undefined;
+		}
+
 		if (data === FOCUS_OUT) {
 			const hadActiveSelection = this.selectionPressActive;
 			this.selectionPressActive = false;
