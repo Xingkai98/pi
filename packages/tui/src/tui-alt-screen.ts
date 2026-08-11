@@ -1,3 +1,5 @@
+import { execSync } from "node:child_process";
+import { platform } from "node:os";
 import { AltScreenFlashContainer } from "./components/alt-screen-flash.ts";
 import { ScrollView } from "./components/scroll-view.ts";
 import { getKeybindings } from "./keybindings.ts";
@@ -900,8 +902,68 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		}
 		const text = lines.join("\n");
 		if (text.length === 0) return;
-		this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
-		this.flash("Copied!");
+		this.writeTextToClipboard(text);
+	}
+
+	/**
+	 * Copy text to the system clipboard, preferring native clipboard tools over
+	 * OSC 52 so that VTE-based terminals (GNOME Terminal, Tilix, Terminator) can
+	 * receive the copy. Falls back to OSC 52 only when no system tool is available
+	 * (e.g. remote sessions).
+	 *
+	 * We intentionally skip wl-copy: it daemonises and hangs under execSync,
+	 * and most Wayland compositors run XWayland where xclip works.
+	 */
+	private writeTextToClipboard(text: string): void {
+		let copied = false;
+		const p = platform();
+
+		if (p === "darwin") {
+			try {
+				execSync("pbcopy", { input: text, timeout: 3000, stdio: ["pipe", "ignore", "ignore"] });
+				copied = true;
+			} catch {
+				// pbcopy is always available on macOS; failure is unexpected.
+			}
+		} else if (p === "win32") {
+			try {
+				execSync("clip", { input: text, timeout: 3000, stdio: ["pipe", "ignore", "ignore"] });
+				copied = true;
+			} catch {
+				// clip is always available on Windows; failure is unexpected.
+			}
+		} else {
+			// Linux: try X11 clipboard tools (also work under XWayland).
+			try {
+				execSync("xclip -selection clipboard", {
+					input: text,
+					timeout: 3000,
+					stdio: ["pipe", "ignore", "ignore"],
+				});
+				copied = true;
+			} catch {
+				try {
+					execSync("xsel --clipboard --input", {
+						input: text,
+						timeout: 3000,
+						stdio: ["pipe", "ignore", "ignore"],
+					});
+					copied = true;
+				} catch {
+					// X11 tools unavailable.
+				}
+			}
+		}
+
+		if (!copied) {
+			// Fall back to OSC 52 escape sequence.
+			this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
+			copied = true;
+		}
+
+		if (copied) {
+			this.flash("Copied!");
+		}
 	}
 
 	private applySelectionHighlight(text: string): string {
