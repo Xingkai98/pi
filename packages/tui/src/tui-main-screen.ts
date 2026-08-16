@@ -6,6 +6,12 @@ import { visibleWidth } from "./utils.ts";
 
 const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 
+// Bound the size of a single terminal.write payload during a full render. A
+// very long transcript (many image frames) would otherwise accumulate into one
+// string that exceeds V8's maximum string length and crash with
+// "RangeError: Invalid string length".
+const MAX_FULL_RENDER_BUFFER_CHARS = 256 * 1024;
+
 interface KittyImageHeader {
 	ids: number[];
 	rows: number;
@@ -210,28 +216,35 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		const fullRender = (clear: boolean): void => {
 			this.fullRedrawCount += 1;
 			let buffer = "\x1b[?2026h"; // Begin synchronized output
+			const append = (chunk: string): void => {
+				buffer += chunk;
+				if (buffer.length >= MAX_FULL_RENDER_BUFFER_CHARS) {
+					this.terminal.write(buffer);
+					buffer = "";
+				}
+			};
 			if (clear) {
-				buffer += this.deleteKittyImages(this.previousKittyImageIds);
-				buffer += "\x1b[2J\x1b[H\x1b[3J"; // Clear screen, home, then clear scrollback
+				append(this.deleteKittyImages(this.previousKittyImageIds));
+				append("\x1b[2J\x1b[H\x1b[3J"); // Clear screen, home, then clear scrollback
 			}
 			for (let i = 0; i < newLines.length; i++) {
-				if (i > 0) buffer += "\r\n";
+				if (i > 0) append("\r\n");
 				const line = newLines[i];
 				const isImage = isImageLine(line);
 				const imageReservedRows = isImage ? this.getKittyImageReservedRows(newLines, i) : 1;
 				if (imageReservedRows > 1 && imageReservedRows <= height) {
 					for (let row = 1; row < imageReservedRows; row++) {
-						buffer += "\r\n";
+						append("\r\n");
 					}
-					buffer += `\x1b[${imageReservedRows - 1}A`;
-					buffer += line;
-					buffer += `\x1b[${imageReservedRows - 1}B`;
+					append(`\x1b[${imageReservedRows - 1}A`);
+					append(line);
+					append(`\x1b[${imageReservedRows - 1}B`);
 					i += imageReservedRows - 1;
 					continue;
 				}
-				buffer += line;
+				append(line);
 			}
-			buffer += "\x1b[?2026l"; // End synchronized output
+			append("\x1b[?2026l"); // End synchronized output
 			this.terminal.write(buffer);
 			this.cursorRow = Math.max(0, newLines.length - 1);
 			this.hardwareCursorRow = this.cursorRow;

@@ -49,6 +49,10 @@ class LoggingVirtualTerminal extends VirtualTerminal {
 		return this.writes.join("");
 	}
 
+	getWriteCount(): number {
+		return this.writes.length;
+	}
+
 	clearWrites(): void {
 		this.writes = [];
 	}
@@ -826,6 +830,41 @@ describe("TUI differential rendering", () => {
 			"Editor 1",
 			"Editor 2",
 		]);
+
+		tui.stop();
+	});
+});
+
+describe("TUI large render chunking", () => {
+	it("splits a very large full render into multiple terminal writes", async () => {
+		const terminal = new LoggingVirtualTerminal(80, 24);
+		const tui: TUI = new TuiMainScreen(terminal);
+		const component = new TestComponent();
+		tui.addChild(component);
+
+		// ~1.6MB of content, far beyond the per-write buffer bound. This
+		// verifies the render is chunked into multiple writes; a unit test
+		// can't practically build the multi-hundred-MB string that would hit
+		// V8's maximum string length in the old single-write path.
+		const line = "x".repeat(80);
+		component.lines = Array.from({ length: 20000 }, () => line);
+		tui.start();
+		await terminal.waitForRender();
+
+		const writes = terminal.getWrites();
+		const count = terminal.getWriteCount();
+		assert.ok(count >= 5, `expected the render to be chunked into multiple writes, got ${count}`);
+
+		// Synchronized output markers must still frame the whole render.
+		assert.ok(writes.startsWith("\x1b[?2026h"), "render begins with synchronized output start");
+		assert.ok(writes.includes("\x1b[?2026l"), "render contains synchronized output end");
+		assert.ok(
+			writes.indexOf("\x1b[?2026h") < writes.indexOf("\x1b[?2026l"),
+			"synchronized output start precedes end",
+		);
+
+		// Content lines must all be present.
+		assert.ok(writes.includes(line), "content lines are written");
 
 		tui.stop();
 	});
