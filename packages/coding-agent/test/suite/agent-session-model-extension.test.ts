@@ -373,6 +373,36 @@ describe("AgentSession model and extension characterization", () => {
 		).toBe(true);
 	});
 
+	it("runs before_agent_start for triggerTurn custom messages", async () => {
+		// #5581: sendCustomMessage(triggerTurn: true) started the agent through
+		// a shorter path that skipped before_agent_start, so extensions could
+		// not customize the system prompt for those turns.
+		const harness = await createHarness({
+			extensionFactories: [
+				(pi) => {
+					pi.on("before_agent_start", async (event) => ({
+						systemPrompt: `${event.systemPrompt}\n\nextra instructions`,
+					}));
+				},
+			],
+		});
+		harnesses.push(harness);
+		let providerSystemPrompt = "";
+		harness.setResponses([
+			(context) => {
+				providerSystemPrompt = context.systemPrompt ?? "";
+				return fauxAssistantMessage("done");
+			},
+		]);
+
+		await harness.session.sendCustomMessage(
+			{ customType: "trigger-turn", content: "steer custom", display: true, details: {} },
+			{ triggerTurn: true },
+		);
+
+		expect(providerSystemPrompt).toContain("extra instructions");
+	});
+
 	it("bindExtensions emits session_start and reload emits session_shutdown then session_start", async () => {
 		const lifecycleEvents: string[] = [];
 		const harness = await createHarness({

@@ -1082,6 +1082,50 @@ export class AgentSession {
 		}
 	}
 
+	/**
+	 * Run the before_agent_start hook and fold its result into *messages*:
+	 * injected custom messages are appended and a modified system prompt is
+	 * stored on the agent state for the upcoming run.
+	 *
+	 * Shared by `prompt()` and `sendCustomMessage()` so extension-driven turns
+	 * go through the same start-of-run preparation as interactive ones (#5581).
+	 */
+	private async _applyBeforeAgentStart(
+		messages: AgentMessage[],
+		promptText: string,
+		images: ImageContent[] | undefined,
+	): Promise<void> {
+		const result = await this._extensionRunner.emitBeforeAgentStart(
+			promptText,
+			images,
+			this._baseSystemPrompt,
+			this._baseSystemPromptOptions,
+		);
+		// Add all custom messages from extensions
+		if (result?.messages) {
+			for (const msg of result.messages) {
+				messages.push({
+					role: "custom",
+					customType: msg.customType,
+					// Untyped extensions can pass null/missing content; normalize at ingestion.
+					content: msg.content ?? [],
+					display: msg.display,
+					details: msg.details,
+					timestamp: Date.now(),
+				});
+			}
+		}
+		// Apply extension-modified system prompt, or reset to base
+		if (result?.systemPrompt !== undefined) {
+			this._systemPromptOverride = result.systemPrompt;
+			this.agent.state.systemPrompt = result.systemPrompt;
+		} else {
+			// Ensure we're using the base prompt (in case previous turn had modifications)
+			this._systemPromptOverride = undefined;
+			this.agent.state.systemPrompt = this._baseSystemPrompt;
+		}
+	}
+
 	private async _handlePostAgentRun(): Promise<boolean> {
 		const msg = this._lastAssistantMessage;
 		this._lastAssistantMessage = undefined;
@@ -1238,35 +1282,7 @@ export class AgentSession {
 			this._pendingNextTurnMessages = [];
 
 			// Emit before_agent_start extension event
-			const result = await this._extensionRunner.emitBeforeAgentStart(
-				expandedText,
-				currentImages,
-				this._baseSystemPrompt,
-				this._baseSystemPromptOptions,
-			);
-			// Add all custom messages from extensions
-			if (result?.messages) {
-				for (const msg of result.messages) {
-					messages.push({
-						role: "custom",
-						customType: msg.customType,
-						// Untyped extensions can pass null/missing content; normalize at ingestion.
-						content: msg.content ?? [],
-						display: msg.display,
-						details: msg.details,
-						timestamp: Date.now(),
-					});
-				}
-			}
-			// Apply extension-modified system prompt, or reset to base
-			if (result?.systemPrompt !== undefined) {
-				this._systemPromptOverride = result.systemPrompt;
-				this.agent.state.systemPrompt = result.systemPrompt;
-			} else {
-				// Ensure we're using the base prompt (in case previous turn had modifications)
-				this._systemPromptOverride = undefined;
-				this.agent.state.systemPrompt = this._baseSystemPrompt;
-			}
+			await this._applyBeforeAgentStart(messages, expandedText, currentImages);
 		} catch (error) {
 			preflightResult?.(false);
 			throw error;
@@ -1464,7 +1480,14 @@ export class AgentSession {
 				this.agent.steer(appMessage);
 			}
 		} else if (options?.triggerTurn) {
-			await this._runAgentPrompt(appMessage);
+			// Custom messages bypass user-input processing (slash commands,
+			// prompt templates), but they still start an agent run and must go
+			// through the same start-of-run preparation as a user prompt so
+			// extensions that rely on before_agent_start see these turns too
+			// (#5581).
+			const runMessages: AgentMessage[] = [appMessage];
+			await this._applyBeforeAgentStart(runMessages, "", undefined);
+			await this._runAgentPrompt(runMessages);
 		} else {
 			this.agent.state.messages.push(appMessage);
 			this.sessionManager.appendCustomMessageEntry(
